@@ -91,5 +91,30 @@ def registrar_decisao(carteirinha: str, procedimento: str, decisao: str) -> dict
     return saida
 
 
+_busca_normas = None  # carregada na primeira chamada: modelos e banco só sobem se a ferramenta for usada
+
+
+@mcp.tool()
+def consultar_normas(pergunta: str) -> dict:
+    """Busca na Lei 9.656/1998 (planos de saúde) os 3 trechos mais relevantes para uma pergunta sobre direitos,
+    carências, prazos, cancelamento, reajuste, doenças preexistentes ou coberturas obrigatórias.
+    Devolve o texto de cada trecho com a fonte, para a resposta citar o artigo."""
+    global _busca_normas
+    try:
+        if _busca_normas is None:
+            from rag.busca import BuscaNormas
+            _busca_normas = BuscaNormas()
+        trechos = _busca_normas.buscar(pergunta, k=3)
+        saida = {
+            "trechos": [{"fonte": t["fonte"], "texto": t["texto"]} for t in trechos],
+            "instrucao": "Responda só com base nestes trechos e cite a fonte. Se não responderem, diga que não encontrou.",
+        }
+        auditar("consultar_normas", {"pergunta": pergunta}, {"fontes": [t["fonte"] for t in trechos]})
+    except Exception as erro:  # noqa: BLE001 - erro de infraestrutura vira resposta clara para o agente
+        saida = {"erro": f"Base de normas indisponível: {erro.__class__.__name__}: {erro}"}
+        auditar("consultar_normas", {"pergunta": pergunta}, saida)
+    return saida
+
+
 if __name__ == "__main__":
     mcp.run()
