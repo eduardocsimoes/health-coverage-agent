@@ -4,9 +4,7 @@ import json
 import re
 from pathlib import Path
 
-from fastmcp import Client
-
-from agente import SERVIDOR, executar, para_formato_anthropic
+from agente import conectar_servidor, executar, para_formato_anthropic
 
 PADRAO_DECISAO = re.compile(r"DECIS[ÃA]O:\s*\**\s*(NÃO APTO|ENCAMINHAR A HUMANO|APTO)")
 CASOS = Path(__file__).parent / "casos_agente.json"
@@ -16,7 +14,7 @@ async def main():
     casos = json.loads(CASOS.read_text(encoding="utf-8"))
     ok_ferr = ok_dec = n_dec = tin = tout = 0
 
-    async with Client(SERVIDOR) as mcp:
+    async with conectar_servidor() as mcp:
         ferramentas = para_formato_anthropic(await mcp.list_tools())
         print(f"\n{'ID':<4}{'Ferramentas':<13}{'Decisão':<10}Trajetória")
         for caso in casos:

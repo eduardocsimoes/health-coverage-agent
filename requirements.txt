@@ -1,3 +1,10 @@
 anthropic>=1.0
 fastmcp>=4.0
 pytest>=8.0
+numpy
+requests
+beautifulsoup4
+snowballstemmer
+sentence-transformers
+psycopg[binary]
+pgvector

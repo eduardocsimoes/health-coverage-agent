@@ -1,15 +1,24 @@
 """Agente de análise de cobertura: descobre as ferramentas no servidor MCP e decide com regras explícitas."""
 import asyncio
 import json
+import os
 from pathlib import Path
 
 import anthropic
 from fastmcp import Client
+from fastmcp.client.transports import PythonStdioTransport
 
 cliente_llm = anthropic.AsyncAnthropic()
 MODELO = "claude-haiku-5-5"
 MAX_PASSOS = 6
 SERVIDOR = Path(__file__).parent / "servidor_mcp.py"
+# Por segurança, o servidor MCP não herda as variáveis de ambiente: passamos só as que ele precisa.
+VARIAVEIS_DO_SERVIDOR = ("PATH", "HOME", "ANTHROPIC_API_KEY", "DATABASE_URL", "HF_HOME", "HF_TOKEN")
+
+
+def conectar_servidor() -> Client:
+    env = {k: os.environ[k] for k in VARIAVEIS_DO_SERVIDOR if k in os.environ}
+    return Client(PythonStdioTransport(SERVIDOR, env=env, cwd=str(SERVIDOR.parent)))
 
 SYSTEM = """Você é um assistente de análise de cobertura de uma operadora de plano de saúde.
 Seu trabalho é verificar se um beneficiário pode realizar um procedimento, usando apenas as ferramentas disponíveis.
@@ -26,11 +35,18 @@ Regras obrigatórias:
 3. Para um procedimento não encontrado, tente no máximo uma vez outro termo. Depois, pare.
 4. Depois de decidir, registre a decisão chamando registrar_decisao uma única vez, e informe o protocolo em PRÓXIMOS PASSOS.
 5. Não dê orientação médica nem opine sobre a necessidade clínica do procedimento.
+6. Para perguntas sobre direitos e regras da Lei 9.656/1998 (carências, prazos, cancelamento, reajuste,
+   demissão ou aposentadoria), use consultar_normas e responda só com os trechos, citando [Lei 9.656/1998, Art. X].
+   Se os trechos não responderem, diga que não encontrou a informação nas normas.
 
-Formato da resposta final, sempre:
+Formato da resposta final para análise de um procedimento:
 DECISÃO: APTO | NÃO APTO | ENCAMINHAR A HUMANO
 MOTIVO: uma ou duas frases, citando os dados das ferramentas
-PRÓXIMOS PASSOS: o que o atendente deve fazer, incluindo o protocolo do registro"""
+PRÓXIMOS PASSOS: o que o atendente deve fazer, incluindo o protocolo do registro
+
+Formato da resposta final para uma pergunta só sobre a lei (sem procedimento a analisar, sem registrar decisão):
+RESPOSTA: até quatro frases em linguagem simples, com a citação de cada afirmação
+FONTES: os artigos citados"""
 
 
 def para_formato_anthropic(ferramentas_mcp) -> list[dict]:
@@ -59,7 +75,7 @@ async def executar(mcp: Client, ferramentas: list[dict], pergunta: str, verbose:
 
     for passo in range(1, MAX_PASSOS + 1):
         r = await cliente_llm.messages.create(
-            model=MODELO, max_tokens=1000, system=SYSTEM, tools=ferramentas, messages=mensagens
+            model=MODELO, max_tokens=2000, system=SYSTEM, tools=ferramentas, messages=mensagens
         )
         tokens_in += r.usage.input_tokens
         tokens_out += r.usage.output_tokens
@@ -85,7 +101,7 @@ async def executar(mcp: Client, ferramentas: list[dict], pergunta: str, verbose:
 
 
 async def main():
-    async with Client(SERVIDOR) as mcp:
+    async with conectar_servidor() as mcp:
         ferramentas = para_formato_anthropic(await mcp.list_tools())
         print("Ferramentas descobertas:", [f["name"] for f in ferramentas])
         while True:
